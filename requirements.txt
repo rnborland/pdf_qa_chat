@@ -1,0 +1,26 @@
+# Core UI & Web Framework
+streamlit==1.28.1
+
+# OpenAI Integration
+openai==1.3.8
+
+# PDF Processing & Text Extraction
+pypdf==3.17.1
+python-dotenv==1.0.0
+
+# OCR Support (Optional - requires Tesseract installed separately)
+pytesseract==0.3.10
+pdf2image==1.16.3
+pillow==10.1.0
+
+# Voice Interface (Optional)
+SpeechRecognition==3.10.0
+pyttsx3==2.90
+
+# Semantic Search & Embeddings
+faiss-cpu==1.7.4
+sentence-transformers==2.2.2
+numpy==1.24.3
+
+# Token Counting
+tiktoken==0.5.2

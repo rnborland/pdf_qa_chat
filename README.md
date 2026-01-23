@@ -147,6 +147,31 @@ When enabled:
 - Responses are automatically read aloud
 - Works with any OpenAI model
 
+### Semantic Search (Optional)
+**Semantic search is an optional feature** that improves answer quality by finding contextually relevant content:
+
+**What it does:**
+- Uses AI embeddings to find semantically similar content (meaning-based, not just keyword matching)
+- Reduces hallucinations by sending only relevant PDF sections to OpenAI
+- More intelligent context retrieval compared to simple text truncation
+
+**Current behavior:**
+- If enabled: Uses FAISS semantic search to find top 4 most relevant chunks
+- If not available: Falls back to keyword-based search (works well, no installation needed)
+- The app works fine with either approach
+
+**To enable semantic search:**
+1. Install Visual C++ Redistributable (Windows): [Download here](https://support.microsoft.com/en-us/help/2977003/the-latest-supported-visual-c-downloads)
+   - Choose the version matching your Python installation (x86 or x64)
+   - See `WINDOWS_INSTALL.md` for detailed instructions
+2. Restart your Streamlit app
+3. The semantic search warning will disappear and FAISS will be active
+
+**Do I need it?**
+- No, the app works great with keyword fallback
+- Install it if you want optimal answer quality and have the 5 minutes to spare
+- The keyword approach is already quite effective for most PDFs
+
 ### Model Selection
 Choose based on your needs:
 - **gpt-4o-mini**: Best balance of speed, cost, and capability (recommended for most users)

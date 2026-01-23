@@ -65,7 +65,49 @@ The application will open in your browser at `http://localhost:8501`
 8. **Save History**: Save conversation history using the "Save History" button
 9. **Load History**: Load previous conversations using the "Load History" dropdown
 
-## Project Structure
+## Use Cases & Examples
+
+### Financial Analysis
+Extract and analyze financial data from lengthy documents:
+```
+Question: "Give me an estimate of next year's earnings by extrapolating the last 3 years of earnings"
+
+Data Extracted (Tesla 10-K):
+- 2022 Earnings: $78,049M
+- 2023 Earnings: $76,201M  
+- 2024 Earnings: $72,327M
+
+Analysis Performed:
+- Calculated CAGR: -3.74%
+- 2025 Projection: ~$69.7 billion
+- Included step-by-step mathematical breakdown
+```
+
+### Strategic Analysis
+Synthesize complex business decisions from PDF content:
+```
+Question: "What are the pros and cons of Tesla spinning off its services business from automotive?"
+
+Response Includes:
+- 6 Pros (focused management, increased valuation, better resource allocation, etc.)
+- 6 Cons (loss of synergies, brand dilution, initial costs, etc.)
+- Strategic context and timing considerations
+- Balanced conclusion
+```
+
+### Demonstrates
+- ✅ Quantitative analysis on extracted data
+- ✅ Qualitative reasoning and strategic thinking
+- ✅ Multi-factor analysis with trade-off evaluation
+- ✅ Professional-grade research assistance
+
+Perfect for:
+- **Investment professionals** - Analyze company strategies & financial projections
+- **Business students** - Study case studies & strategic scenarios
+- **Analysts** - Extract insights from lengthy reports
+- **Researchers** - Synthesize information across documents
+
+
 
 ```
 pdf_q_and_a/

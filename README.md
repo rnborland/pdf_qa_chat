@@ -161,7 +161,7 @@ When enabled:
 - The app works fine with either approach
 
 **To enable semantic search:**
-1. Install Visual C++ Redistributable (Windows): [Download here](https://support.microsoft.com/en-us/help/2977003/the-latest-supported-visual-c-downloads)
+1. Install Visual C++ Redistributable (Windows): [Download here](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
    - Choose the version matching your Python installation (x86 or x64)
    - See `WINDOWS_INSTALL.md` for detailed instructions
 2. Restart your Streamlit app

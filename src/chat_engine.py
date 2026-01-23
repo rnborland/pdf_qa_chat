@@ -4,8 +4,10 @@ import re
 try:
     from src.semantic_search import SemanticSearch
     SEMANTIC_SEARCH_AVAILABLE = True
-except ImportError:
+except (ImportError, OSError) as e:
+    # Semantic search failed to load (missing dependencies or DLL errors)
     SEMANTIC_SEARCH_AVAILABLE = False
+    print(f"Warning: Semantic search unavailable - {type(e).__name__}. Using simple text truncation instead.")
 
 class ChatEngine:
     """Handles chat interactions with OpenAI using PDF context."""
@@ -47,11 +49,11 @@ class ChatEngine:
             try:
                 relevant_context = self.semantic_search.get_relevant_context(user_question, k=4)
             except Exception as e:
-                print(f"Semantic search query failed: {e}, using full text")
-                relevant_context = pdf_text[:50000]  # Limit to first 50k chars
+                print(f"Semantic search query failed: {e}, using keyword fallback")
+                relevant_context = self._extract_relevant_text_fallback(user_question, pdf_text)
         else:
-            # Fallback: use simple chunking
-            relevant_context = pdf_text[:50000]
+            # Fallback: use keyword-based text extraction
+            relevant_context = self._extract_relevant_text_fallback(user_question, pdf_text)
         
         # Build system prompt
         system_prompt = """You are a helpful assistant that answers questions about a provided PDF document.
@@ -105,3 +107,61 @@ Please answer questions based on this content and provide page references when r
         pattern = r"[Pp]age\s+(\d+)"
         matches = re.findall(pattern, text)
         return list(set(int(m) for m in matches))
+    
+    def _extract_relevant_text_fallback(self, question, pdf_text, max_chars=15000):
+        """
+        Fallback method when semantic search unavailable.
+        Uses keyword matching to find relevant sections intelligently.
+        
+        Args:
+            question: User question
+            pdf_text: Full PDF text
+            max_chars: Maximum characters to return
+            
+        Returns:
+            str: Relevant text sections
+        """
+        # Extract keywords from question (length > 3, excluding common words)
+        stopwords = {'that', 'this', 'with', 'from', 'what', 'when', 'which', 'where', 'your'}
+        keywords = [
+            word.lower() for word in question.split() 
+            if len(word) > 3 and word.lower() not in stopwords
+        ]
+        
+        if not keywords:
+            # If no good keywords, return first section with page markers
+            return pdf_text[:max_chars]
+        
+        # Split by page markers to get sections
+        sections = pdf_text.split("[PAGE")
+        scored_sections = []
+        
+        for section in sections:
+            # Count keyword matches in this section (case-insensitive)
+            score = sum(section.lower().count(kw) for kw in keywords)
+            if score > 0:
+                # Reconstruct page marker if not the first section
+                if section != sections[0]:
+                    section = "[PAGE" + section
+                scored_sections.append((score, section))
+        
+        # Sort by relevance score
+        scored_sections.sort(reverse=True)
+        
+        # Combine top sections until we hit char limit
+        relevant_text = ""
+        for score, section in scored_sections[:10]:  # Top 10 sections max
+            if len(relevant_text) + len(section) < max_chars:
+                relevant_text += "\n\n" + section
+            else:
+                # Add partial section if it fits
+                remaining = max_chars - len(relevant_text)
+                if remaining > 500:
+                    relevant_text += section[:remaining]
+                break
+        
+        # If we found nothing relevant, return beginning of PDF
+        if not relevant_text or len(relevant_text) < 500:
+            relevant_text = pdf_text[:max_chars]
+        
+        return relevant_text

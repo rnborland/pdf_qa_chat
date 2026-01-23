@@ -11,6 +11,9 @@ try:
 except ImportError:
     VOICE_AVAILABLE = False
 
+# Check if semantic search is available
+from src.chat_engine import SEMANTIC_SEARCH_AVAILABLE
+
 st.set_page_config(page_title="PDF Q&A Chat", layout="wide")
 
 # Initialize session state
@@ -26,6 +29,13 @@ if "selected_model" not in st.session_state:
     st.session_state.selected_model = "gpt-4o-mini"
 
 st.title("📄 PDF Q&A Chat")
+
+# Show warnings for missing optional features
+if not VOICE_AVAILABLE:
+    st.warning("💡 Voice disabled - missing dependencies (install: `pip install SpeechRecognition pyttsx3 pyaudio`)")
+
+if not SEMANTIC_SEARCH_AVAILABLE:
+    st.info("🔍 **Search Mode: Keyword-Based**\n\nSemantic search unavailable (PyTorch DLL issue). Using intelligent keyword matching instead, which still works well for most queries.\n\n**To enable semantic search:**\n1. Install Visual C++ Redistributables: https://support.microsoft.com/en-us/help/2977003\n2. Reinstall: `pip install -r requirements.txt`")
 
 # Sidebar for configuration
 with st.sidebar:

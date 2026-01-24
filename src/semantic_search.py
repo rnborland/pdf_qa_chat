@@ -1,10 +1,9 @@
 import faiss
 import numpy as np
-import re
-from typing import Dict, List, Tuple
+from typing import List, Tuple
+from openai import OpenAI
 
 try:
-    from sentence_transformers import SentenceTransformer
     import tiktoken
     SEMANTIC_SEARCH_AVAILABLE = True
 except ImportError:
@@ -12,21 +11,22 @@ except ImportError:
 
 
 class SemanticSearch:
-    """Uses FAISS and embeddings to find semantically similar pages from PDFs."""
+    """Uses FAISS and OpenAI embeddings to find semantically similar chunks from PDFs."""
     
-    def __init__(self, model_name="all-MiniLM-L6-v2", chunk_size=2000, chunk_overlap=200):
+    def __init__(self, api_key: str, chunk_size=2000, chunk_overlap=200):
         """
-        Initialize semantic search with embeddings model.
+        Initialize semantic search with OpenAI embeddings.
         
         Args:
-            model_name: Sentence transformer model to use
+            api_key: OpenAI API key
             chunk_size: Token size for chunking (default 2000)
             chunk_overlap: Token overlap between chunks (default 200)
         """
         if not SEMANTIC_SEARCH_AVAILABLE:
-            raise ImportError("Semantic search requires: pip install faiss-cpu sentence-transformers tiktoken")
+            raise ImportError("Semantic search requires: pip install tiktoken")
         
-        self.model = SentenceTransformer(model_name)
+        self.client = OpenAI(api_key=api_key)
+        self.embedding_model = "text-embedding-3-small"  # Fast, cheap, 1536 dimensions
         self.index = None
         self.chunks = {}  # {chunk_id: chunk_text}
         self.embeddings = None
@@ -84,13 +84,24 @@ class SemanticSearch:
         # Store chunks
         self.chunks = {i: chunk for i, chunk in enumerate(chunk_list)}
         
-        # Create embeddings for each chunk
-        self.embeddings = self.model.encode(chunk_list, convert_to_numpy=True)
+        print(f"Embedding {len(chunk_list)} chunks with OpenAI...")
+        
+        # Get embeddings from OpenAI API
+        response = self.client.embeddings.create(
+            model=self.embedding_model,
+            input=chunk_list
+        )
+        
+        # Extract embeddings and convert to numpy
+        embeddings_list = [item.embedding for item in response.data]
+        self.embeddings = np.array(embeddings_list, dtype='float32')
         
         # Build FAISS index
         dimension = self.embeddings.shape[1]
         self.index = faiss.IndexFlatL2(dimension)
-        self.index.add(self.embeddings.astype('float32'))
+        self.index.add(self.embeddings)
+        
+        print(f"Built index with {len(chunk_list)} chunks (dimension: {dimension})")
     
     def search(self, query: str, k: int = 4) -> Tuple[List[int], List[str], List[float]]:
         """
@@ -106,11 +117,15 @@ class SemanticSearch:
         if self.index is None:
             raise ValueError("Index not built. Call build_index() first.")
         
-        # Embed query
-        query_embedding = self.model.encode([query], convert_to_numpy=True)
+        # Get embedding for query from OpenAI
+        response = self.client.embeddings.create(
+            model=self.embedding_model,
+            input=[query]
+        )
+        query_embedding = np.array([response.data[0].embedding], dtype='float32')
         
         # Search - retrieve k chunks
-        distances, indices = self.index.search(query_embedding.astype('float32'), min(k, len(self.chunks)))
+        distances, indices = self.index.search(query_embedding, min(k, len(self.chunks)))
         
         # Map indices to chunk texts
         chunk_ids = indices[0].tolist()
@@ -132,33 +147,3 @@ class SemanticSearch:
         """
         chunk_ids, chunk_texts, _ = self.search(query, k=k)
         return "\n\n".join(chunk_texts)
-    
-    @staticmethod
-    def _split_into_pages(full_text: str) -> Dict[int, str]:
-        """
-        Split text into pages by [PAGE N] markers.
-        
-        Returns:
-            dict: {page_num: page_text}
-        """
-        pages = {}
-        current_page = None
-        current_content = []
-        
-        for line in full_text.split("\n"):
-            match = re.search(r"\[PAGE (\d+)\]", line)
-            if match:
-                # Save previous page
-                if current_page is not None:
-                    pages[current_page] = "\n".join(current_content)
-                
-                current_page = int(match.group(1))
-                current_content = [line]
-            else:
-                current_content.append(line)
-        
-        # Save last page
-        if current_page is not None:
-            pages[current_page] = "\n".join(current_content)
-        
-        return pages

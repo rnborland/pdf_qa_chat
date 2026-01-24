@@ -17,9 +17,8 @@ pillow==10.1.0
 SpeechRecognition==3.10.0
 pyttsx3==2.90
 
-# Semantic Search & Embeddings
+# Semantic Search & Vector Operations
 faiss-cpu==1.7.4
-sentence-transformers==2.2.2
 numpy==1.24.3
 
 # Token Counting

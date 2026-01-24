@@ -14,6 +14,7 @@ class ChatEngine:
     
     def __init__(self, api_key, model="gpt-4o-mini", use_semantic_search=True):
         self.client = OpenAI(api_key=api_key)
+        self.api_key = api_key
         self.model = model
         self.semantic_search = None
         self.use_semantic_search = use_semantic_search
@@ -38,12 +39,13 @@ class ChatEngine:
             try:
                 # Create with 2000 token chunks and 200 token overlap
                 self.semantic_search = SemanticSearch(
+                    api_key=self.api_key,
                     chunk_size=2000,
                     chunk_overlap=200
                 )
                 self.semantic_search.build_index(pdf_text)
             except Exception as e:
-                print(f"Semantic search failed, falling back to simple truncation: {e}")
+                print(f"Semantic search failed, falling back to keyword search: {e}")
         
         # Get relevant context using semantic search with k=4
         if self.semantic_search is not None:

@@ -27,6 +27,8 @@ if "current_pdf" not in st.session_state:
     st.session_state.current_pdf = None
 if "selected_model" not in st.session_state:
     st.session_state.selected_model = "gpt-4o-mini"
+if "search_method" not in st.session_state:
+    st.session_state.search_method = "Keyword" if not SEMANTIC_SEARCH_AVAILABLE else "Semantic"
 
 st.title("📄 PDF Q&A Chat")
 
@@ -48,6 +50,15 @@ with st.sidebar:
         help="gpt-4o-mini: Fast & affordable (recommended)\ngpt-4-turbo: More capable\ngpt-3.5-turbo: Cheapest"
     )
     st.session_state.selected_model = model
+    
+    search_options = ["Keyword", "Semantic"] if SEMANTIC_SEARCH_AVAILABLE else ["Keyword"]
+    search_method = st.radio(
+        "Search Method",
+        search_options,
+        help="Keyword: Fast, always works\nSemantic: More accurate but slower (CPU intensive)",
+        horizontal=True
+    )
+    st.session_state.search_method = search_method
     
     st.divider()
     st.subheader("🎤 Voice Settings")
@@ -135,7 +146,7 @@ if st.session_state.pdf_loaded:
             
             with st.chat_message("assistant"):
                 with st.spinner("Thinking..."):
-                    chat_engine = ChatEngine(api_key=api_key, model=st.session_state.selected_model)
+                    chat_engine = ChatEngine(api_key=api_key, model=st.session_state.selected_model, use_semantic_search=(st.session_state.search_method == "Semantic"))
                     response, page_refs = chat_engine.query(
                         prompt,
                         st.session_state.pdf_text,
@@ -184,7 +195,7 @@ if st.session_state.pdf_loaded:
                     
                     with st.chat_message("assistant"):
                         with st.spinner("Thinking..."):
-                            chat_engine = ChatEngine(api_key=api_key, model=st.session_state.selected_model)
+                            chat_engine = ChatEngine(api_key=api_key, model=st.session_state.selected_model, use_semantic_search=(st.session_state.search_method == "Semantic"))
                             response, page_refs = chat_engine.query(
                                 prompt,
                                 st.session_state.pdf_text,

@@ -12,10 +12,11 @@ except (ImportError, OSError) as e:
 class ChatEngine:
     """Handles chat interactions with OpenAI using PDF context."""
     
-    def __init__(self, api_key, model="gpt-4o-mini"):
+    def __init__(self, api_key, model="gpt-4o-mini", use_semantic_search=True):
         self.client = OpenAI(api_key=api_key)
         self.model = model
         self.semantic_search = None
+        self.use_semantic_search = use_semantic_search
     
     def query(self, user_question, pdf_text, conversation_history=None):
         """
@@ -33,7 +34,7 @@ class ChatEngine:
             conversation_history = []
         
         # Build FAISS index if not already built
-        if self.semantic_search is None and SEMANTIC_SEARCH_AVAILABLE:
+        if self.use_semantic_search and self.semantic_search is None and SEMANTIC_SEARCH_AVAILABLE:
             try:
                 # Create with 2000 token chunks and 200 token overlap
                 self.semantic_search = SemanticSearch(
@@ -49,7 +50,10 @@ class ChatEngine:
             try:
                 relevant_context = self.semantic_search.get_relevant_context(user_question, k=4)
             except Exception as e:
-                print(f"Semantic search query failed: {e}, using keyword fallback")
+                print(f"Semantic search query failed: {type(e).__name__}: {str(e)}")
+                import traceback
+                traceback.print_exc()
+                print("Using keyword fallback instead")
                 relevant_context = self._extract_relevant_text_fallback(user_question, pdf_text)
         else:
             # Fallback: use keyword-based text extraction

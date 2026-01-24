@@ -92,28 +92,6 @@ class SemanticSearch:
         self.index = faiss.IndexFlatL2(dimension)
         self.index.add(self.embeddings.astype('float32'))
     
-    def build_index(self, full_text: str) -> None:
-        """
-        Build FAISS index from PDF text.
-        
-        Args:
-            full_text: Full PDF text with [PAGE N] markers
-        """
-        # Extract pages
-        self.pages = self._split_into_pages(full_text)
-        
-        if not self.pages:
-            raise ValueError("No pages found in PDF text")
-        
-        # Create embeddings for each page
-        page_texts = [self.pages[p] for p in sorted(self.pages.keys())]
-        self.embeddings = self.model.encode(page_texts, convert_to_numpy=True)
-        
-        # Build FAISS index
-        dimension = self.embeddings.shape[1]
-        self.index = faiss.IndexFlatL2(dimension)
-        self.index.add(self.embeddings.astype('float32'))
-    
     def search(self, query: str, k: int = 4) -> Tuple[List[int], List[str], List[float]]:
         """
         Search for most relevant chunks.

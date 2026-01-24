@@ -150,7 +150,8 @@ if st.session_state.pdf_loaded:
                     response, page_refs = chat_engine.query(
                         prompt,
                         st.session_state.pdf_text,
-                        st.session_state.messages[:-1]
+                        st.session_state.messages[:-1],
+                        pdf_name=st.session_state.current_pdf
                     )
                     
                     st.markdown(response)
@@ -199,7 +200,8 @@ if st.session_state.pdf_loaded:
                             response, page_refs = chat_engine.query(
                                 prompt,
                                 st.session_state.pdf_text,
-                                st.session_state.messages[:-1]
+                                st.session_state.messages[:-1],
+                                pdf_name=st.session_state.current_pdf
                             )
                             
                             st.markdown(response)

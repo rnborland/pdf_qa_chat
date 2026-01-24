@@ -1,32 +1,73 @@
+"""Chat engine using LangChain with RetrievalQA."""
+
 from openai import OpenAI
 import re
+import string
+from langchain.chat_models import ChatOpenAI
+from langchain.chains import RetrievalQA
+from langchain.prompts import PromptTemplate
+from src.vectorstore_manager import VectorStoreManager
 
+# Check if LangChain is available
 try:
-    from src.semantic_search import SemanticSearch
+    from langchain.chat_models import ChatOpenAI
     SEMANTIC_SEARCH_AVAILABLE = True
-except (ImportError, OSError) as e:
-    # Semantic search failed to load (missing dependencies or DLL errors)
+except ImportError:
     SEMANTIC_SEARCH_AVAILABLE = False
-    print(f"Warning: Semantic search unavailable - {type(e).__name__}. Using simple text truncation instead.")
+    print("Warning: LangChain not available. Install with: pip install langchain")
+
 
 class ChatEngine:
-    """Handles chat interactions with OpenAI using PDF context."""
+    """Handles chat interactions with OpenAI using LangChain RetrievalQA."""
     
     def __init__(self, api_key, model="gpt-4o-mini", use_semantic_search=True):
-        self.client = OpenAI(api_key=api_key)
+        """
+        Initialize chat engine.
+        
+        Args:
+            api_key: OpenAI API key
+            model: Model name to use
+            use_semantic_search: Whether to use semantic search (FAISS)
+        """
         self.api_key = api_key
         self.model = model
-        self.semantic_search = None
         self.use_semantic_search = use_semantic_search
+        self.client = OpenAI(api_key=api_key)
+        self.vectorstore_manager = VectorStoreManager(api_key=api_key) if SEMANTIC_SEARCH_AVAILABLE else None
+        self.qa_chain = None
     
-    def query(self, user_question, pdf_text, conversation_history=None):
+    def _extract_page_references(self, text):
         """
-        Query the OpenAI API with context from the PDF.
+        Extract page numbers from text using regex.
+        
+        Args:
+            text: Text to extract from
+            
+        Returns:
+            list: Page numbers found
+        """
+        # Look for [PAGE N] markers or "page X" references
+        pages = set()
+        
+        # Match [PAGE N] markers
+        page_markers = re.findall(r'\[PAGE (\d+)\]', text)
+        pages.update(int(p) for p in page_markers)
+        
+        # Match "page X" or "Page X" references
+        page_refs = re.findall(r'[Pp]age\s+(\d+)', text)
+        pages.update(int(p) for p in page_refs)
+        
+        return sorted(list(pages))
+    
+    def query(self, user_question, pdf_text, conversation_history=None, pdf_name="document"):
+        """
+        Query the LLM with RAG using FAISS retrieval.
         
         Args:
             user_question: The user's question
-            pdf_text: The full extracted PDF text with page markers
+            pdf_text: Full PDF text with [PAGE N] markers
             conversation_history: Previous messages for context
+            pdf_name: Name of PDF for caching
             
         Returns:
             tuple: (response_text, page_references)
@@ -34,140 +75,119 @@ class ChatEngine:
         if conversation_history is None:
             conversation_history = []
         
-        # Build FAISS index if not already built
-        if self.use_semantic_search and self.semantic_search is None and SEMANTIC_SEARCH_AVAILABLE:
+        # Use semantic search with LangChain if available
+        if self.use_semantic_search and SEMANTIC_SEARCH_AVAILABLE:
             try:
-                # Create with 2000 token chunks and 200 token overlap
-                self.semantic_search = SemanticSearch(
-                    api_key=self.api_key,
-                    chunk_size=2000,
-                    chunk_overlap=200
-                )
-                self.semantic_search.build_index(pdf_text)
-            except Exception as e:
-                print(f"Semantic search failed, falling back to keyword search: {e}")
-        
-        # Get relevant context using semantic search with k=4
-        if self.semantic_search is not None:
-            try:
-                relevant_context = self.semantic_search.get_relevant_context(user_question, k=4)
-            except Exception as e:
-                print(f"Semantic search query failed: {type(e).__name__}: {str(e)}")
-                import traceback
-                traceback.print_exc()
-                print("Using keyword fallback instead")
-                relevant_context = self._extract_relevant_text_fallback(user_question, pdf_text)
-        else:
-            # Fallback: use keyword-based text extraction
-            relevant_context = self._extract_relevant_text_fallback(user_question, pdf_text)
-        
-        # Build system prompt
-        system_prompt = """You are a helpful assistant that answers questions about a provided PDF document.
-When answering, try to cite specific information from the PDF.
-If you reference content from the PDF, mention which page it came from.
+                vectorstore = self.vectorstore_manager.load_or_create(pdf_text, pdf_name)
+                retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
+                
+                # Build system prompt
+                system_prompt = """You are a helpful assistant that answers questions about a provided PDF document.
+When answering, cite specific information from the PDF context.
+If you reference content from the PDF, mention which page it came from if available.
 Be concise and accurate in your responses."""
-        
-        # Build context message
-        context_message = f"""Here is the relevant PDF content to reference:
+                
+                # Create prompt template
+                prompt = PromptTemplate(
+                    input_variables=["context", "question"],
+                    template=f"""{system_prompt}
 
-{relevant_context}
+Context:
+{{context}}
 
-Please answer questions based on this content and provide page references when relevant."""
-        
-        # Build messages for API call
-        messages = [
-            {"role": "user", "content": context_message}
-        ]
-        
-        # Add conversation history
-        for msg in conversation_history:
-            messages.append({
-                "role": msg["role"],
-                "content": msg["content"]
-            })
-        
-        # Add current question
-        messages.append({
-            "role": "user",
-            "content": user_question
-        })
-        
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.7,
-                max_tokens=2000
-            )
-            
-            answer = response.choices[0].message.content
-            page_refs = self._extract_page_references(answer)
-            
-            return answer, page_refs
-        
-        except Exception as e:
-            raise Exception(f"OpenAI API error: {str(e)}")
+Question: {{question}}
+
+Answer:"""
+                )
+                
+                # Build LangChain QA chain
+                llm = ChatOpenAI(
+                    openai_api_key=self.api_key,
+                    model=self.model,
+                    temperature=0.7
+                )
+                
+                self.qa_chain = RetrievalQA.from_chain_type(
+                    llm=llm,
+                    chain_type="stuff",
+                    retriever=retriever,
+                    chain_type_kwargs={"prompt": prompt},
+                    return_source_documents=True
+                )
+                
+                # Run query
+                result = self.qa_chain({"query": user_question})
+                response = result["result"]
+                
+                # Extract page references from source documents
+                page_refs = set()
+                if "source_documents" in result:
+                    for doc in result["source_documents"]:
+                        pages = self._extract_page_references(doc.page_content)
+                        page_refs.update(pages)
+                
+                # Also extract from response text
+                response_pages = self._extract_page_references(response)
+                page_refs.update(response_pages)
+                
+                return response, sorted(list(page_refs))
+                
+            except Exception as e:
+                print(f"Semantic search error: {type(e).__name__}: {str(e)}")
+                return self._query_fallback(user_question, pdf_text), []
+        else:
+            # Keyword fallback
+            return self._query_fallback(user_question, pdf_text), []
     
-    def _extract_page_references(self, text):
-        """Extract page numbers mentioned in the response."""
-        pattern = r"[Pp]age\s+(\d+)"
-        matches = re.findall(pattern, text)
-        return list(set(int(m) for m in matches))
-    
-    def _extract_relevant_text_fallback(self, question, pdf_text, max_chars=15000):
+    def _query_fallback(self, user_question: str, pdf_text: str) -> str:
         """
-        Fallback method when semantic search unavailable.
-        Uses keyword matching to find relevant sections intelligently.
+        Fallback query using keyword extraction (no FAISS).
         
         Args:
-            question: User question
+            user_question: User's question
             pdf_text: Full PDF text
-            max_chars: Maximum characters to return
             
         Returns:
-            str: Relevant text sections
+            str: Response from OpenAI
         """
-        # Extract keywords from question (length > 3, excluding common words)
-        stopwords = {'that', 'this', 'with', 'from', 'what', 'when', 'which', 'where', 'your'}
+        # Extract keywords from question
+        stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'should', 'could', 'may', 'might', 'must', 'can', 'to', 'of', 'in', 'on', 'at', 'by', 'for', 'with', 'from', 'as', 'if', 'what', 'which', 'who', 'when', 'where', 'why', 'how'}
+        
         keywords = [
-            word.lower() for word in question.split() 
-            if len(word) > 3 and word.lower() not in stopwords
+            w.lower().strip(string.punctuation)
+            for w in user_question.split()
+            if w.lower().strip(string.punctuation) not in stop_words and len(w) > 2
         ]
         
-        if not keywords:
-            # If no good keywords, return first section with page markers
-            return pdf_text[:max_chars]
-        
-        # Split by page markers to get sections
+        # Score sections by keyword frequency
         sections = pdf_text.split("[PAGE")
-        scored_sections = []
+        section_scores = []
         
         for section in sections:
-            # Count keyword matches in this section (case-insensitive)
             score = sum(section.lower().count(kw) for kw in keywords)
-            if score > 0:
-                # Reconstruct page marker if not the first section
-                if section != sections[0]:
-                    section = "[PAGE" + section
-                scored_sections.append((score, section))
+            section_scores.append((score, section))
         
-        # Sort by relevance score
-        scored_sections.sort(reverse=True)
+        # Get top 10 sections
+        top_sections = sorted(section_scores, key=lambda x: x[0], reverse=True)[:10]
+        relevant_text = "\n\n".join([s[1] for s in top_sections if s[0] > 0])
         
-        # Combine top sections until we hit char limit
-        relevant_text = ""
-        for score, section in scored_sections[:10]:  # Top 10 sections max
-            if len(relevant_text) + len(section) < max_chars:
-                relevant_text += "\n\n" + section
-            else:
-                # Add partial section if it fits
-                remaining = max_chars - len(relevant_text)
-                if remaining > 500:
-                    relevant_text += section[:remaining]
-                break
+        if not relevant_text:
+            relevant_text = pdf_text[:15000]  # Fallback to first 15k chars
         
-        # If we found nothing relevant, return beginning of PDF
-        if not relevant_text or len(relevant_text) < 500:
-            relevant_text = pdf_text[:max_chars]
+        # Query OpenAI
+        system_prompt = """You are a helpful assistant that answers questions about a provided PDF document.
+Be concise and accurate in your responses."""
+        
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"Here is relevant PDF content:\n\n{relevant_text}\n\nQuestion: {user_question}"}
+            ],
+            temperature=0.7
+        )
+        
+        return response.choices[0].message.content
+
         
         return relevant_text
